@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="oled_black">#000000</color>
+    <color name="glass_surface">#CC121622</color>
+    <color name="glass_surface_elevated">#D91A2133</color>
+    <color name="glass_stroke">#38FFFFFF</color>
+    <color name="text_primary">#F8FAFC</color>
+    <color name="text_secondary">#94A3B8</color>
+    <color name="accent_cyan">#38BDF8</color>
+    <color name="accent_indigo">#6366F1</color>
+    <color name="preset_white">#F8FAFC</color>
+    <color name="preset_cyan">#38BDF8</color>
+    <color name="preset_gold">#FBBF24</color>
+    <color name="preset_pink">#F472B6</color>
+</resources>
