@@ -164,15 +164,22 @@ class DepthClockWallpaperService : WallpaperService() {
 
         private fun drawFrame() {
             val holder = surfaceHolder ?: return
-            if (!holder.surface.isValid || surfaceWidth <= 0 || surfaceHeight <= 0) return
+            if (!holder.surface.isValid) return
+
+            if (surfaceWidth <= 0 || surfaceHeight <= 0) {
+                val rect = holder.surfaceFrame
+                surfaceWidth = rect.width()
+                surfaceHeight = rect.height()
+            }
+            if (surfaceWidth <= 0 || surfaceHeight <= 0) return
 
             var canvas: Canvas? = null
             try {
                 canvas = holder.lockCanvas() ?: return
                 renderer.draw(
                     canvas = canvas,
-                    width = surfaceWidth,
-                    height = surfaceHeight,
+                    width = canvas.width,
+                    height = canvas.height,
                     bgBitmap = bgBitmap,
                     fgBitmap = fgBitmap,
                     config = prefsManager.getDepthConfig()

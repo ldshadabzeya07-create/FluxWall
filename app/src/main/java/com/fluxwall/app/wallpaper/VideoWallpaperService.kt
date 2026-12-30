@@ -7,41 +7,56 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.media.AudioAttributes
-import android.media.MediaPlayer
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.service.wallpaper.WallpaperService
 import android.view.SurfaceHolder
+import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import com.fluxwall.app.data.PrefsManager
 
 /**
- * Dedicated Video Live Wallpaper service.
+ * Dedicated Video Live Wallpaper service powered by Media3 ExoPlayer.
  * Plays ONLY the user's chosen private video (filesDir/active_video.mp4) with zero custom clock
  * overlay so Android's native system clock remains cleanly in front.
  */
+@OptIn(UnstableApi::class)
 class VideoWallpaperService : WallpaperService() {
 
     override fun onCreateEngine(): Engine = VideoEngine()
 
     inner class VideoEngine : Engine(), SharedPreferences.OnSharedPreferenceChangeListener {
 
+        private val mainHandler = Handler(Looper.getMainLooper())
         private val prefsManager by lazy { PrefsManager(applicationContext) }
-        private var mediaPlayer: MediaPlayer? = null
-        private var isPrepared = false
+
+        private var exoPlayer: ExoPlayer? = null
         private var isEngineVisible = false
+        private var hasValidSurface = false
         private var lastLoadedVideoStamp = -1L
 
         private val updateReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                when (intent?.action) {
-                    PrefsManager.ACTION_VIDEO_UPDATED -> {
-                        initMediaPlayer()
-                    }
-                    PrefsManager.ACTION_VIDEO_AUDIO_CHANGED -> {
-                        applyVolume()
+                runOnMainThread {
+                    when (intent?.action) {
+                        PrefsManager.ACTION_VIDEO_UPDATED -> reloadMediaIfReady(forceReload = true)
+                        PrefsManager.ACTION_VIDEO_AUDIO_CHANGED -> applyVolume()
                     }
                 }
+            }
+        }
+
+        private val playerListener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                releasePlayer()
+                surfaceHolder?.let { drawEmptyBlackSurface(it) }
             }
         }
 
@@ -62,45 +77,46 @@ class VideoWallpaperService : WallpaperService() {
 
         override fun onSurfaceCreated(holder: SurfaceHolder) {
             super.onSurfaceCreated(holder)
-            initMediaPlayer()
+            hasValidSurface = holder.surface != null && holder.surface.isValid
+            runOnMainThread {
+                reloadMediaIfReady(forceReload = true)
+            }
         }
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
             super.onSurfaceChanged(holder, format, width, height)
-            if (mediaPlayer == null) {
-                drawPlaceholder(holder)
+            hasValidSurface = holder.surface != null && holder.surface.isValid
+            runOnMainThread {
+                val player = exoPlayer
+                if (player != null && hasValidSurface) {
+                    player.setVideoSurface(holder.surface)
+                    syncPlaybackState()
+                } else {
+                    reloadMediaIfReady(forceReload = false)
+                }
             }
         }
 
         override fun onVisibilityChanged(visible: Boolean) {
             super.onVisibilityChanged(visible)
             isEngineVisible = visible
-            if (visible) {
+            runOnMainThread {
                 val currentStamp = prefsManager.videoUpdatedAt
-                if (mediaPlayer == null || currentStamp != lastLoadedVideoStamp) {
-                    initMediaPlayer()
-                } else if (isPrepared) {
-                    applyVolume()
-                    runCatching {
-                        if (mediaPlayer?.isPlaying == false) {
-                            mediaPlayer?.start()
-                        }
-                    }
-                }
-            } else {
-                if (isPrepared) {
-                    runCatching {
-                        if (mediaPlayer?.isPlaying == true) {
-                            mediaPlayer?.pause()
-                        }
-                    }
+                if ((visible || isPreview) && (exoPlayer == null || currentStamp != lastLoadedVideoStamp)) {
+                    reloadMediaIfReady(forceReload = true)
+                } else {
+                    syncPlaybackState()
                 }
             }
         }
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
+            hasValidSurface = false
+            runOnMainThread {
+                exoPlayer?.clearVideoSurface()
+                releasePlayer()
+            }
             super.onSurfaceDestroyed(holder)
-            releaseMediaPlayer()
         }
 
         override fun onDestroy() {
@@ -110,111 +126,111 @@ class VideoWallpaperService : WallpaperService() {
             runCatching {
                 applicationContext.unregisterReceiver(updateReceiver)
             }
-            releaseMediaPlayer()
+            runOnMainThread {
+                exoPlayer?.clearVideoSurface()
+                releasePlayer()
+            }
+            mainHandler.removeCallbacksAndMessages(null)
             super.onDestroy()
         }
 
         override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
-            when (key) {
-                PrefsManager.KEY_VIDEO_MUTED -> applyVolume()
-                PrefsManager.KEY_VIDEO_UPDATED_AT -> initMediaPlayer()
+            runOnMainThread {
+                when (key) {
+                    PrefsManager.KEY_VIDEO_MUTED -> applyVolume()
+                    PrefsManager.KEY_VIDEO_UPDATED_AT -> reloadMediaIfReady(forceReload = true)
+                }
             }
         }
 
-        private fun initMediaPlayer() {
+        private fun reloadMediaIfReady(forceReload: Boolean) {
             val holder = surfaceHolder ?: return
-            if (!holder.surface.isValid) return
-
-            releaseMediaPlayer()
+            val surface = holder.surface ?: return
+            if (!surface.isValid) return
 
             val videoFile = prefsManager.activeVideoFile()
             if (!videoFile.exists() || videoFile.length() == 0L) {
                 lastLoadedVideoStamp = -1L
-                drawPlaceholder(holder)
+                releasePlayer()
+                drawEmptyBlackSurface(holder)
                 return
             }
 
-            lastLoadedVideoStamp = prefsManager.videoUpdatedAt
-            isPrepared = false
-
-            val player = MediaPlayer()
-            try {
-                player.setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
-                        .build()
-                )
-                player.setDataSource(videoFile.absolutePath)
-                player.setDisplay(holder)
-                player.isLooping = true
-                player.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
-                player.setOnPreparedListener { mp ->
-                    isPrepared = true
-                    applyVolume(mp)
-                    if (isEngineVisible) {
-                        runCatching { mp.start() }
-                    }
-                }
-                player.setOnErrorListener { _, _, _ ->
-                    releaseMediaPlayer()
-                    drawPlaceholder(holder)
-                    true
-                }
-                mediaPlayer = player
-                player.prepareAsync()
-            } catch (_: Exception) {
-                runCatching { player.release() }
-                mediaPlayer = null
-                isPrepared = false
-                drawPlaceholder(holder)
+            val currentStamp = prefsManager.videoUpdatedAt
+            if (!forceReload && exoPlayer != null && currentStamp == lastLoadedVideoStamp) {
+                exoPlayer?.setVideoSurface(surface)
+                syncPlaybackState()
+                return
             }
+
+            lastLoadedVideoStamp = currentStamp
+            val player = exoPlayer ?: ExoPlayer.Builder(applicationContext).build().also { newPlayer ->
+                newPlayer.addListener(playerListener)
+                newPlayer.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+                newPlayer.repeatMode = Player.REPEAT_MODE_ALL
+                exoPlayer = newPlayer
+            }
+
+            player.volume = if (prefsManager.isVideoMuted) 0f else 1f
+            player.setVideoSurface(surface)
+            player.setMediaItem(MediaItem.fromUri(Uri.fromFile(videoFile)))
+            player.prepare()
+            syncPlaybackState()
         }
 
-        private fun applyVolume(target: MediaPlayer? = mediaPlayer) {
-            if (!isPrepared && target == mediaPlayer) return
-            val vol = if (prefsManager.isVideoMuted) 0f else 1f
-            runCatching {
-                target?.setVolume(vol, vol)
-            }
-        }
-
-        private fun releaseMediaPlayer() {
-            isPrepared = false
-            val player = mediaPlayer ?: return
-            mediaPlayer = null
-            runCatching {
+        private fun syncPlaybackState() {
+            val player = exoPlayer ?: return
+            applyVolume(player)
+            if (isEngineVisible || isPreview) {
+                val surface = surfaceHolder?.surface
+                if (surface != null && surface.isValid) {
+                    player.setVideoSurface(surface)
+                }
+                player.playWhenReady = true
+                if (!player.isPlaying) {
+                    player.play()
+                }
+            } else {
+                player.playWhenReady = false
                 if (player.isPlaying) {
-                    player.stop()
+                    player.pause()
                 }
             }
-            runCatching { player.reset() }
+        }
+
+        private fun applyVolume(target: ExoPlayer? = exoPlayer) {
+            target?.volume = if (prefsManager.isVideoMuted) 0f else 1f
+        }
+
+        private fun releasePlayer() {
+            val player = exoPlayer ?: return
+            exoPlayer = null
+            runCatching { player.removeListener(playerListener) }
+            runCatching { player.clearVideoSurface() }
+            runCatching { player.stop() }
             runCatching { player.release() }
         }
 
-        private fun drawPlaceholder(holder: SurfaceHolder) {
+        private fun drawEmptyBlackSurface(holder: SurfaceHolder) {
             if (!holder.surface.isValid) return
             var canvas: Canvas? = null
             try {
                 canvas = holder.lockCanvas() ?: return
                 canvas.drawColor(Color.BLACK)
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0x99CBD5E1.toInt()
-                    textAlign = Paint.Align.CENTER
-                    textSize = (canvas.width * 0.042f).coerceAtLeast(32f)
-                }
-                canvas.drawText(
-                    "Open FluxWall to pick an MP4 video",
-                    canvas.width / 2f,
-                    canvas.height / 2f,
-                    paint
-                )
             } catch (_: Exception) {
                 // Ignore if surface is already detached
             } finally {
                 if (canvas != null) {
                     runCatching { holder.unlockCanvasAndPost(canvas) }
                 }
+            }
+        }
+
+        private fun runOnMainThread(block: () -> Unit) {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                block()
+            } else {
+                mainHandler.post(block)
             }
         }
     }

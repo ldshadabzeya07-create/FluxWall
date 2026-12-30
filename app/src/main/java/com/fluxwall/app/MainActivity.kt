@@ -3,45 +3,55 @@ package com.fluxwall.app
 import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.SurfaceTexture
-import android.media.MediaPlayer
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.Toast
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import com.fluxwall.app.data.ClockColorPreset
 import com.fluxwall.app.data.PrefsManager
 import com.fluxwall.app.data.VideoImporter
 import com.fluxwall.app.databinding.ActivityMainBinding
+import com.fluxwall.app.databinding.DialogSettingsSheetBinding
 import com.fluxwall.app.depth.DepthImageProcessor
 import com.fluxwall.app.wallpaper.DepthClockWallpaperService
 import com.fluxwall.app.wallpaper.VideoWallpaperService
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+@OptIn(UnstableApi::class)
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: PrefsManager
 
     private var activeTab = Tab.VIDEO
-    private var previewPlayer: MediaPlayer? = null
-    private var previewSurface: Surface? = null
-    private var isPreviewPrepared = false
+    private var previewPlayer: ExoPlayer? = null
+    private var isTextureAvailable = false
 
     private val clockRefreshHandler = Handler(Looper.getMainLooper())
     private val clockRefreshRunnable = object : Runnable {
@@ -56,33 +66,41 @@ class MainActivity : AppCompatActivity() {
     private enum class Tab { VIDEO, DEPTH }
 
     private val pickVideoLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
+        ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri == null) return@registerForActivityResult
-        binding.videoImportProgress.visibility = View.VISIBLE
-        binding.videoEmptyHint.visibility = View.GONE
+        binding.previewProgress.visibility = View.VISIBLE
+        binding.videoEmptyIcon.visibility = View.GONE
         lifecycleScope.launch {
             val result = VideoImporter.importVideo(this@MainActivity, uri)
-            binding.videoImportProgress.visibility = View.GONE
-            refreshVideoStatus()
+            binding.previewProgress.visibility = View.GONE
             if (result.success) {
                 startOrReloadVideoPreview()
+            } else {
+                refreshVideoEmptyState()
+                Toast.makeText(this@MainActivity, result.message, Toast.LENGTH_SHORT).show()
             }
-            Toast.makeText(this@MainActivity, result.message, Toast.LENGTH_SHORT).show()
         }
     }
 
     private val pickPhotoLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
+        ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri == null) return@registerForActivityResult
-        binding.depthProcessingOverlay.visibility = View.VISIBLE
+        binding.previewProgress.visibility = View.VISIBLE
         lifecycleScope.launch {
             val result = DepthImageProcessor.processPhoto(this@MainActivity, uri)
-            binding.depthProcessingOverlay.visibility = View.GONE
+            binding.previewProgress.visibility = View.GONE
             binding.depthPreviewView.reloadAssets()
-            refreshDepthBadge()
-            Toast.makeText(this@MainActivity, result.message, Toast.LENGTH_SHORT).show()
+            if (!result.success) {
+                Toast.makeText(this@MainActivity, result.message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private val previewPlayerListener = object : Player.Listener {
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            applyTextureCenterCrop(videoSize.width, videoSize.height)
         }
     }
 
@@ -99,15 +117,12 @@ class MainActivity : AppCompatActivity() {
         prefs = PrefsManager(this)
 
         applyEdgeToEdgeInsets()
-        applyRoundedPreviewClips()
-        setupTabs()
-        setupVideoTab()
-        setupDepthTab()
+        applyRoundedPreviewClip()
+        setupTopBarAndTabs()
+        setupPreviewSurface()
+        setupBottomActions()
 
-        refreshVideoStatus()
-        refreshMuteButton()
-        refreshDepthControlsFromPrefs()
-        refreshDepthBadge()
+        refreshVideoEmptyState()
         binding.depthPreviewView.reloadAssets()
     }
 
@@ -129,8 +144,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         releaseVideoPreviewPlayer()
-        previewSurface?.release()
-        previewSurface = null
         super.onDestroy()
     }
 
@@ -142,22 +155,82 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyRoundedPreviewClips() {
-        val radiusPx = 20f * resources.displayMetrics.density
-        val outlineProvider = object : ViewOutlineProvider() {
+    private fun applyRoundedPreviewClip() {
+        val radiusPx = 22f * resources.displayMetrics.density
+        binding.previewCard.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
                 outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
             }
         }
-        binding.videoPreviewFrame.outlineProvider = outlineProvider
-        binding.videoPreviewFrame.clipToOutline = true
-        binding.depthPreviewFrame.outlineProvider = outlineProvider
-        binding.depthPreviewFrame.clipToOutline = true
+        binding.previewCard.clipToOutline = true
     }
 
-    private fun setupTabs() {
+    private fun setupTopBarAndTabs() {
         binding.tabVideo.setOnClickListener { switchTab(Tab.VIDEO) }
         binding.tabDepth.setOnClickListener { switchTab(Tab.DEPTH) }
+        binding.btnSettings.setOnClickListener { showSettingsSheet() }
+    }
+
+    private fun setupPreviewSurface() {
+        binding.videoTextureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+                isTextureAvailable = true
+                if (activeTab == Tab.VIDEO) {
+                    startOrReloadVideoPreview()
+                }
+            }
+
+            override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+                previewPlayer?.videoSize?.let { size ->
+                    if (size.width > 0 && size.height > 0) {
+                        applyTextureCenterCrop(size.width, size.height)
+                    }
+                }
+            }
+
+            override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                isTextureAvailable = false
+                releaseVideoPreviewPlayer()
+                return true
+            }
+
+            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+        }
+
+        binding.previewCard.setOnClickListener { openGalleryForCurrentTab() }
+    }
+
+    private fun setupBottomActions() {
+        binding.btnChooseMedia.setOnClickListener { openGalleryForCurrentTab() }
+        binding.btnSetWallpaper.setOnClickListener {
+            if (activeTab == Tab.VIDEO) {
+                val file = prefs.activeVideoFile()
+                if (!file.exists() || file.length() == 0L) {
+                    openGalleryForCurrentTab()
+                    return@setOnClickListener
+                }
+                launchLiveWallpaperPicker(VideoWallpaperService::class.java)
+            } else {
+                val bgFile = prefs.depthBgFile()
+                if (!bgFile.exists() || bgFile.length() == 0L) {
+                    openGalleryForCurrentTab()
+                    return@setOnClickListener
+                }
+                launchLiveWallpaperPicker(DepthClockWallpaperService::class.java)
+            }
+        }
+    }
+
+    private fun openGalleryForCurrentTab() {
+        if (activeTab == Tab.VIDEO) {
+            pickVideoLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+            )
+        } else {
+            pickPhotoLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }
     }
 
     private fun switchTab(target: Tab) {
@@ -165,220 +238,151 @@ class MainActivity : AppCompatActivity() {
         activeTab = target
 
         val isVideo = target == Tab.VIDEO
-        binding.videoTabScroll.visibility = if (isVideo) View.VISIBLE else View.GONE
-        binding.depthTabScroll.visibility = if (isVideo) View.GONE else View.VISIBLE
+        binding.videoTextureView.visibility = if (isVideo) View.VISIBLE else View.GONE
+        binding.depthPreviewView.visibility = if (isVideo) View.GONE else View.VISIBLE
 
         if (isVideo) {
             binding.tabVideo.setBackgroundResource(R.drawable.bg_tab_selected)
             binding.tabVideo.setTextColor(getColor(R.color.text_primary))
             binding.tabDepth.background = null
             binding.tabDepth.setTextColor(getColor(R.color.text_secondary))
+            binding.btnChooseMedia.setText(R.string.choose_video)
+            refreshVideoEmptyState()
             startOrReloadVideoPreview()
         } else {
             releaseVideoPreviewPlayer()
+            binding.videoEmptyIcon.visibility = View.GONE
             binding.tabDepth.setBackgroundResource(R.drawable.bg_tab_selected)
             binding.tabDepth.setTextColor(getColor(R.color.text_primary))
             binding.tabVideo.background = null
             binding.tabVideo.setTextColor(getColor(R.color.text_secondary))
+            binding.btnChooseMedia.setText(R.string.choose_photo)
             binding.depthPreviewView.reloadAssets()
         }
     }
 
-    private fun setupVideoTab() {
-        binding.videoTextureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-            override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-                previewSurface?.release()
-                previewSurface = Surface(surface)
-                if (activeTab == Tab.VIDEO) {
-                    startOrReloadVideoPreview()
-                }
+    private fun showSettingsSheet() {
+        val dialog = BottomSheetDialog(this)
+        val sheetBinding = DialogSettingsSheetBinding.inflate(layoutInflater)
+        dialog.setContentView(sheetBinding.root)
+        dialog.window?.setDimAmount(0.25f)
+        dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            ?.setBackgroundColor(Color.TRANSPARENT)
+
+        val isVideo = activeTab == Tab.VIDEO
+        sheetBinding.sheetTitle.setText(
+            if (isVideo) R.string.settings_video_title else R.string.settings_depth_title
+        )
+        sheetBinding.videoSettingsGroup.visibility = if (isVideo) View.VISIBLE else View.GONE
+        sheetBinding.depthSettingsGroup.visibility = if (isVideo) View.GONE else View.VISIBLE
+
+        if (isVideo) {
+            sheetBinding.switchMuteSound.isChecked = prefs.isVideoMuted
+            sheetBinding.switchMuteSound.setOnCheckedChangeListener { _, isChecked ->
+                prefs.isVideoMuted = isChecked
+                previewPlayer?.volume = if (isChecked) 0f else 1f
+                sendBroadcast(Intent(PrefsManager.ACTION_VIDEO_AUDIO_CHANGED).setPackage(packageName))
+            }
+        } else {
+            syncDepthSheetUi(sheetBinding)
+
+            sheetBinding.switch24Hour.setOnCheckedChangeListener { _, isChecked ->
+                prefs.is24Hour = isChecked
+                binding.depthPreviewView.updateConfig(prefs.getDepthConfig())
             }
 
-            override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
-                previewPlayer?.let { mp ->
-                    if (isPreviewPrepared) {
-                        applyTextureCenterCrop(mp.videoWidth, mp.videoHeight)
-                    }
-                }
+            sheetBinding.sliderClockSize.addOnChangeListener { _, value, fromUser ->
+                if (!fromUser) return@addOnChangeListener
+                prefs.clockScale = value
+                sheetBinding.labelSizeValue.text = "${(value * 100f).roundToInt()}%"
+                binding.depthPreviewView.updateConfig(prefs.getDepthConfig())
             }
 
-            override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-                releaseVideoPreviewPlayer()
-                previewSurface?.release()
-                previewSurface = null
-                return true
+            sheetBinding.sliderVerticalPos.addOnChangeListener { _, value, fromUser ->
+                if (!fromUser) return@addOnChangeListener
+                prefs.clockVerticalPos = value
+                sheetBinding.labelVerticalValue.text = "${(value * 100f).roundToInt()}%"
+                binding.depthPreviewView.updateConfig(prefs.getDepthConfig())
             }
 
-            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+            sheetBinding.sliderOpacity.addOnChangeListener { _, value, fromUser ->
+                if (!fromUser) return@addOnChangeListener
+                prefs.clockOpacity = value
+                sheetBinding.labelOpacityValue.text = "${(value * 100f).roundToInt()}%"
+                binding.depthPreviewView.updateConfig(prefs.getDepthConfig())
+            }
+
+            val selectPreset: (ClockColorPreset) -> Unit = { preset ->
+                prefs.clockColorPreset = preset
+                syncDepthSheetUi(sheetBinding)
+                binding.depthPreviewView.updateConfig(prefs.getDepthConfig())
+            }
+            sheetBinding.swatchWhite.setOnClickListener { selectPreset(ClockColorPreset.FROSTED_WHITE) }
+            sheetBinding.swatchCyan.setOnClickListener { selectPreset(ClockColorPreset.ICE_CYAN) }
+            sheetBinding.swatchGold.setOnClickListener { selectPreset(ClockColorPreset.SOFT_GOLD) }
+            sheetBinding.swatchPink.setOnClickListener { selectPreset(ClockColorPreset.WARM_PINK) }
         }
 
-        binding.btnPickVideo.setOnClickListener {
-            pickVideoLauncher.launch(arrayOf("video/mp4"))
-        }
-
-        binding.btnToggleMute.setOnClickListener {
-            prefs.isVideoMuted = !prefs.isVideoMuted
-            refreshMuteButton()
-            val vol = if (prefs.isVideoMuted) 0f else 1f
-            if (isPreviewPrepared) {
-                runCatching { previewPlayer?.setVolume(vol, vol) }
-            }
-            sendBroadcast(Intent(PrefsManager.ACTION_VIDEO_AUDIO_CHANGED).setPackage(packageName))
-        }
-
-        binding.btnSetVideoWallpaper.setOnClickListener {
-            val file = prefs.activeVideoFile()
-            if (!file.exists() || file.length() == 0L) {
-                Toast.makeText(this, "Pick an MP4 video first.", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            launchLiveWallpaperPicker(VideoWallpaperService::class.java)
-        }
+        dialog.show()
     }
 
-    private fun setupDepthTab() {
-        binding.btnPickPhoto.setOnClickListener {
-            pickPhotoLauncher.launch(arrayOf("image/*"))
-        }
-
-        binding.btnFormatToggle.setOnClickListener {
-            prefs.is24Hour = !prefs.is24Hour
-            refreshDepthControlsFromPrefs()
-            binding.depthPreviewView.updateConfig(prefs.getDepthConfig())
-        }
-
-        binding.sliderClockSize.addOnChangeListener { _, value, fromUser ->
-            if (!fromUser) return@addOnChangeListener
-            prefs.clockScale = value
-            binding.labelSizeValue.text = "${(value * 100f).roundToInt()}%"
-            binding.depthPreviewView.updateConfig(prefs.getDepthConfig())
-        }
-
-        binding.sliderVerticalPos.addOnChangeListener { _, value, fromUser ->
-            if (!fromUser) return@addOnChangeListener
-            prefs.clockVerticalPos = value
-            binding.labelVerticalValue.text = "${(value * 100f).roundToInt()}%"
-            binding.depthPreviewView.updateConfig(prefs.getDepthConfig())
-        }
-
-        binding.sliderOpacity.addOnChangeListener { _, value, fromUser ->
-            if (!fromUser) return@addOnChangeListener
-            prefs.clockOpacity = value
-            binding.labelOpacityValue.text = "${(value * 100f).roundToInt()}%"
-            binding.depthPreviewView.updateConfig(prefs.getDepthConfig())
-        }
-
-        binding.swatchWhite.setOnClickListener { selectPreset(ClockColorPreset.FROSTED_WHITE) }
-        binding.swatchCyan.setOnClickListener { selectPreset(ClockColorPreset.ICE_CYAN) }
-        binding.swatchGold.setOnClickListener { selectPreset(ClockColorPreset.SOFT_GOLD) }
-        binding.swatchPink.setOnClickListener { selectPreset(ClockColorPreset.WARM_PINK) }
-
-        binding.btnSetDepthWallpaper.setOnClickListener {
-            val bgFile = prefs.depthBgFile()
-            if (!bgFile.exists() || bgFile.length() == 0L) {
-                Toast.makeText(this, "Pick a photo first to build your 3D Depth wallpaper.", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            launchLiveWallpaperPicker(DepthClockWallpaperService::class.java)
-        }
-    }
-
-    private fun selectPreset(preset: ClockColorPreset) {
-        prefs.clockColorPreset = preset
-        refreshDepthControlsFromPrefs()
-        binding.depthPreviewView.updateConfig(prefs.getDepthConfig())
-    }
-
-    private fun refreshDepthControlsFromPrefs() {
-        binding.sliderClockSize.value = prefs.clockScale
-        binding.labelSizeValue.text = "${(prefs.clockScale * 100f).roundToInt()}%"
-
-        binding.sliderVerticalPos.value = prefs.clockVerticalPos
-        binding.labelVerticalValue.text = "${(prefs.clockVerticalPos * 100f).roundToInt()}%"
-
-        binding.sliderOpacity.value = prefs.clockOpacity
-        binding.labelOpacityValue.text = "${(prefs.clockOpacity * 100f).roundToInt()}%"
-
-        binding.btnFormatToggle.text = if (prefs.is24Hour) "Format: 24h" else "Format: 12h"
+    private fun syncDepthSheetUi(sheetBinding: DialogSettingsSheetBinding) {
+        sheetBinding.switch24Hour.isChecked = prefs.is24Hour
+        sheetBinding.sliderClockSize.value = prefs.clockScale
+        sheetBinding.labelSizeValue.text = "${(prefs.clockScale * 100f).roundToInt()}%"
+        sheetBinding.sliderVerticalPos.value = prefs.clockVerticalPos
+        sheetBinding.labelVerticalValue.text = "${(prefs.clockVerticalPos * 100f).roundToInt()}%"
+        sheetBinding.sliderOpacity.value = prefs.clockOpacity
+        sheetBinding.labelOpacityValue.text = "${(prefs.clockOpacity * 100f).roundToInt()}%"
 
         val selected = prefs.clockColorPreset
-        binding.labelPresetName.text = selected.label
+        sheetBinding.labelPresetName.text = selected.label
         val swatches = listOf(
-            binding.swatchWhite to ClockColorPreset.FROSTED_WHITE,
-            binding.swatchCyan to ClockColorPreset.ICE_CYAN,
-            binding.swatchGold to ClockColorPreset.SOFT_GOLD,
-            binding.swatchPink to ClockColorPreset.WARM_PINK
+            sheetBinding.swatchWhite to ClockColorPreset.FROSTED_WHITE,
+            sheetBinding.swatchCyan to ClockColorPreset.ICE_CYAN,
+            sheetBinding.swatchGold to ClockColorPreset.SOFT_GOLD,
+            sheetBinding.swatchPink to ClockColorPreset.WARM_PINK
         )
         swatches.forEach { (view, preset) ->
-            val scale = if (preset == selected) 1.22f else 0.92f
+            val scale = if (preset == selected) 1.2f else 0.92f
             view.scaleX = scale
             view.scaleY = scale
-            view.alpha = if (preset == selected) 1.0f else 0.65f
+            view.alpha = if (preset == selected) 1.0f else 0.6f
         }
     }
 
-    private fun refreshDepthBadge() {
-        val bgExists = prefs.depthBgFile().exists()
-        binding.depthSubjectBadge.text = when {
-            !bgExists -> "Pick a photo for 3D depth"
-            prefs.depthHasForeground -> "3D Subject Cutout Active"
-            else -> "Photo Ready (Standard Layer)"
-        }
-    }
-
-    private fun refreshVideoStatus() {
+    private fun refreshVideoEmptyState() {
         val file = prefs.activeVideoFile()
-        if (file.exists() && file.length() > 0L) {
-            binding.videoEmptyHint.visibility = View.GONE
-            binding.videoStatusText.text = "Active private MP4 ready (${VideoImporter.formatMb(file.length())})"
+        val hasVideo = file.exists() && file.length() > 0L
+        binding.videoEmptyIcon.visibility = if (activeTab == Tab.VIDEO && !hasVideo) {
+            View.VISIBLE
         } else {
-            binding.videoEmptyHint.visibility = View.VISIBLE
-            binding.videoStatusText.text = "No active MP4 video selected"
+            View.GONE
         }
-    }
-
-    private fun refreshMuteButton() {
-        binding.btnToggleMute.text = getString(
-            if (prefs.isVideoMuted) R.string.sound_muted else R.string.sound_unmuted
-        )
     }
 
     private fun startOrReloadVideoPreview() {
-        val surface = previewSurface ?: return
+        if (!isTextureAvailable || activeTab != Tab.VIDEO) return
         val file = prefs.activeVideoFile()
         if (!file.exists() || file.length() == 0L) {
             releaseVideoPreviewPlayer()
-            refreshVideoStatus()
+            refreshVideoEmptyState()
             return
         }
 
-        releaseVideoPreviewPlayer()
-        isPreviewPrepared = false
-        val mp = MediaPlayer()
-        try {
-            mp.setDataSource(file.absolutePath)
-            mp.setSurface(surface)
-            mp.isLooping = true
-            mp.setOnVideoSizeChangedListener { _, w, h ->
-                applyTextureCenterCrop(w, h)
-            }
-            mp.setOnPreparedListener { player ->
-                isPreviewPrepared = true
-                val vol = if (prefs.isVideoMuted) 0f else 1f
-                player.setVolume(vol, vol)
-                applyTextureCenterCrop(player.videoWidth, player.videoHeight)
-                player.start()
-            }
-            mp.setOnErrorListener { _, _, _ ->
-                releaseVideoPreviewPlayer()
-                true
-            }
-            previewPlayer = mp
-            mp.prepareAsync()
-        } catch (_: Exception) {
-            runCatching { mp.release() }
-            previewPlayer = null
+        binding.videoEmptyIcon.visibility = View.GONE
+        val player = previewPlayer ?: ExoPlayer.Builder(this).build().also { newPlayer ->
+            newPlayer.addListener(previewPlayerListener)
+            newPlayer.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+            newPlayer.repeatMode = Player.REPEAT_MODE_ALL
+            previewPlayer = newPlayer
         }
+
+        player.volume = if (prefs.isVideoMuted) 0f else 1f
+        player.setVideoTextureView(binding.videoTextureView)
+        player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+        player.prepare()
+        player.playWhenReady = true
     }
 
     private fun applyTextureCenterCrop(videoW: Int, videoH: Int) {
@@ -386,15 +390,11 @@ class MainActivity : AppCompatActivity() {
         val viewH = binding.videoTextureView.height.toFloat()
         if (viewW <= 0f || viewH <= 0f || videoW <= 0 || videoH <= 0) return
 
-        val scaleX = videoW / viewW
-        val scaleY = videoH / viewH
-        val maxScale = max(scaleX, scaleY)
-        val normScaleX = scaleX / maxScale
-        val normScaleY = scaleY / maxScale
-
-        // Stretch to fill viewport without distortion (center-crop)
-        val sx = 1f / normScaleX
-        val sy = 1f / normScaleY
+        val preScaleX = viewW / videoW.toFloat()
+        val preScaleY = viewH / videoH.toFloat()
+        val targetScale = max(preScaleX, preScaleY)
+        val sx = targetScale / preScaleX
+        val sy = targetScale / preScaleY
         val matrix = Matrix().apply {
             setScale(sx, sy, viewW / 2f, viewH / 2f)
         }
@@ -402,14 +402,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun releaseVideoPreviewPlayer() {
-        isPreviewPrepared = false
-        val mp = previewPlayer ?: return
+        val player = previewPlayer ?: return
         previewPlayer = null
-        runCatching {
-            if (mp.isPlaying) mp.stop()
-        }
-        runCatching { mp.reset() }
-        runCatching { mp.release() }
+        runCatching { player.removeListener(previewPlayerListener) }
+        runCatching { player.clearVideoTextureView(binding.videoTextureView) }
+        runCatching { player.stop() }
+        runCatching { player.release() }
     }
 
     private fun launchLiveWallpaperPicker(serviceClass: Class<*>) {

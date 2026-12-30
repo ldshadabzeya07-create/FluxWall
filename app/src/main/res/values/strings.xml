@@ -1,29 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">FluxWall</string>
-    <string name="offline_badge">100% Offline • No Internet</string>
     <string name="service_video_label">FluxWall Video Live</string>
     <string name="service_depth_label">FluxWall 3D Depth Clock</string>
-    <string name="wallpaper_video_desc">Full-screen looping MP4 live wallpaper with zero clock overlay</string>
-    <string name="wallpaper_depth_desc">3-layer 3D depth photo wallpaper with frosted clock behind foreground subject</string>
+    <string name="wallpaper_video_desc">Full-screen looping video live wallpaper</string>
+    <string name="wallpaper_depth_desc">3D depth photo wallpaper with frosted clock behind subject</string>
 
-    <string name="tab_video">Video Live</string>
-    <string name="tab_depth">3D Depth Photo</string>
+    <string name="tab_video">Video</string>
+    <string name="tab_depth">3D Photo</string>
 
-    <string name="pick_video">Pick MP4 Video</string>
-    <string name="set_video_wallpaper">Set Video Live Wallpaper</string>
-    <string name="sound_muted">Sound: Muted</string>
-    <string name="sound_unmuted">Sound: Unmuted</string>
-    <string name="video_empty_hint">Tap Pick MP4 Video to preview full-screen live wallpaper</string>
-    <string name="video_system_clock_note">System clock stays cleanly in front</string>
+    <string name="choose_video">Choose Video</string>
+    <string name="choose_photo">Choose Photo</string>
+    <string name="set_wallpaper">Set Wallpaper</string>
 
-    <string name="pick_photo">Pick Photo</string>
-    <string name="set_depth_wallpaper">Set 3D Depth Wallpaper</string>
-    <string name="processing_depth">Extracting 3D subject on-device…</string>
+    <string name="settings_cd">Settings</string>
+    <string name="settings_video_title">Video Settings</string>
+    <string name="settings_depth_title">3D Clock Settings</string>
+    <string name="mute_sound_label">Mute Wallpaper Sound</string>
+    <string name="clock_24h_label">24-Hour Format</string>
     <string name="clock_size_label">Clock Size</string>
     <string name="vertical_pos_label">Vertical Position</string>
     <string name="glass_opacity_label">Glass Opacity</string>
     <string name="color_preset_label">Frosted Tint</string>
-    <string name="format_24h">24h</string>
-    <string name="format_12h">12h</string>
 </resources>
