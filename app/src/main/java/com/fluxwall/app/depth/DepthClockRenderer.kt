@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
 /**
  * Renders the 3-layer 3D Depth Clock onto any Canvas:
  *   Layer 1 (Back):   depth_bg.png full-bleed center-cropped (or OLED gradient fallback)
- *   Layer 2 (Middle): Giant tall condensed frosted/translucent 3D clock + compact date line
+ *   Layer 2 (Middle): Giant ultra-tall 12h/24h frosted 3D clock + compact date line
  *   Layer 3 (Front):  depth_fg.png drawn cleanly over the clock for true 3D depth
  */
 class DepthClockRenderer {
@@ -43,18 +43,18 @@ class DepthClockRenderer {
         typeface = clockTypeface
         textAlign = Paint.Align.CENTER
         style = Paint.Style.FILL
-        textScaleX = 0.74f
+        textScaleX = 0.80f
         fontFeatureSettings = "tnum"
-        letterSpacing = -0.03f
+        letterSpacing = -0.025f
     }
 
     private val clockStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = clockTypeface
         textAlign = Paint.Align.CENTER
         style = Paint.Style.STROKE
-        textScaleX = 0.74f
+        textScaleX = 0.80f
         fontFeatureSettings = "tnum"
-        letterSpacing = -0.03f
+        letterSpacing = -0.025f
     }
 
     fun draw(
@@ -75,7 +75,7 @@ class DepthClockRenderer {
             drawDefaultOledBackdrop(canvas, width, height)
         }
 
-        // Layer 2: Giant Tall Frosted 3D Clock + Date
+        // Layer 2: Giant Ultra-Tall Frosted 3D Clock + Date
         drawClockLayer(canvas, width, height, config, nowMillis)
 
         // Layer 3: Foreground Subject Cutout over the clock
@@ -128,35 +128,38 @@ class DepthClockRenderer {
         nowMillis: Long
     ) {
         val date = Date(nowMillis)
-        val timePattern = if (config.is24Hour) "HH:mm" else "h:mm"
+        val timePattern = if (config.is24Hour) "HH:mm" else "hh:mm"
         val timeText = SimpleDateFormat(timePattern, Locale.getDefault()).format(date)
         val dateText = SimpleDateFormat("MM-dd EEE", Locale.getDefault()).format(date)
 
-        var clockTextSize = width * 0.34f * config.scale
+        // Size digits so 5 characters span ~82% screen width, then stretch vertically (1.65x)
+        var clockTextSize = width * 0.36f * config.scale
         clockFillPaint.textSize = clockTextSize
         clockStrokePaint.textSize = clockTextSize
 
-        // Keep wide 5-character times comfortably within 88% of viewport width
-        val maxAllowedWidth = width * 0.88f
+        val targetWidth = width * 0.82f * config.scale.coerceAtMost(1.08f)
         val measuredClockWidth = clockFillPaint.measureText(timeText)
-        if (measuredClockWidth > maxAllowedWidth && measuredClockWidth > 0f) {
-            clockTextSize *= (maxAllowedWidth / measuredClockWidth)
+        if (measuredClockWidth > 0f) {
+            clockTextSize *= (targetWidth / measuredClockWidth)
             clockFillPaint.textSize = clockTextSize
             clockStrokePaint.textSize = clockTextSize
         }
 
-        val dateTextSize = (clockTextSize * 0.145f).coerceAtLeast(width * 0.038f)
+        val verticalStretch = 1.65f
+        val dateTextSize = (width * 0.044f * config.scale.coerceIn(0.85f, 1.15f)).coerceAtLeast(18f)
         datePaint.textSize = dateTextSize
 
         val clockFm = clockFillPaint.fontMetrics
-        val clockCapHeight = -(clockFm.ascent + clockFm.descent * 0.25f)
+        val rawCapHeight = -(clockFm.ascent + clockFm.descent * 0.2f)
+        val stretchedCapHeight = rawCapHeight * verticalStretch
+
         val topAnchorY = height * config.verticalPos
         val dateBaselineY = topAnchorY + dateTextSize
-        val clockBaselineY = dateBaselineY + clockCapHeight * 0.96f + dateTextSize * 0.35f
+        val clockBaselineY = dateBaselineY + dateTextSize * 0.42f + stretchedCapHeight * 0.94f
 
-        val fillAlpha = (config.opacity * 204f).roundToInt().coerceIn(24, 235)
-        val bottomFillAlpha = (config.opacity * 128f).roundToInt().coerceIn(14, 175)
-        val strokeAlpha = (config.opacity * 240f).roundToInt().coerceIn(45, 255)
+        val fillAlpha = (config.opacity * 238f).roundToInt().coerceIn(30, 245)
+        val bottomFillAlpha = (config.opacity * 150f).roundToInt().coerceIn(18, 185)
+        val strokeAlpha = (config.opacity * 255f).roundToInt().coerceIn(75, 255)
         val shadowAlpha = (config.opacity * 115f).roundToInt().coerceIn(16, 130)
 
         val baseFill = config.preset.fillColor
@@ -174,7 +177,7 @@ class DepthClockRenderer {
             Color.blue(strokeBase)
         )
         val dateColor = Color.argb(
-            (config.opacity * 230f).roundToInt().coerceIn(40, 245),
+            (config.opacity * 235f).roundToInt().coerceIn(50, 245),
             r,
             g,
             b
@@ -193,9 +196,12 @@ class DepthClockRenderer {
         canvas.drawText(dateText, centerX, dateBaselineY, datePaint)
 
         // Giant ultra-tall frosted glass digits
+        canvas.save()
+        canvas.scale(1f, verticalStretch, centerX, clockBaselineY)
+
         clockFillPaint.shader = LinearGradient(
             0f,
-            clockBaselineY - clockCapHeight,
+            clockBaselineY - rawCapHeight,
             0f,
             clockBaselineY,
             topColor,
@@ -203,16 +209,18 @@ class DepthClockRenderer {
             Shader.TileMode.CLAMP
         )
         clockFillPaint.setShadowLayer(
-            width * 0.026f,
+            width * 0.022f,
             0f,
-            width * 0.010f,
+            width * 0.008f,
             Color.argb(shadowAlpha, 0, 0, 0)
         )
         canvas.drawText(timeText, centerX, clockBaselineY, clockFillPaint)
 
-        // Crisp soft glass edge outline
+        // Crisp ~1.5dp white glass outline stroke (compensated slightly for verticalStretch)
         clockStrokePaint.color = strokeColor
-        clockStrokePaint.strokeWidth = (width * 0.0045f).coerceAtLeast(1.8f)
+        clockStrokePaint.strokeWidth = (width * 0.0042f).coerceAtLeast(2.2f)
         canvas.drawText(timeText, centerX, clockBaselineY, clockStrokePaint)
+
+        canvas.restore()
     }
 }

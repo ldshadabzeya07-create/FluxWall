@@ -55,13 +55,13 @@ class PrefsManager(context: Context) {
         }
 
     var clockVerticalPos: Float
-        get() = prefs.getFloat(KEY_CLOCK_VERTICAL_POS, 0.24f).coerceIn(0.10f, 0.55f)
+        get() = prefs.getFloat(KEY_CLOCK_VERTICAL_POS, 0.24f).coerceIn(0.06f, 0.62f)
         set(value) {
-            prefs.edit().putFloat(KEY_CLOCK_VERTICAL_POS, value.coerceIn(0.10f, 0.55f)).apply()
+            prefs.edit().putFloat(KEY_CLOCK_VERTICAL_POS, value.coerceIn(0.06f, 0.62f)).apply()
         }
 
     var clockOpacity: Float
-        get() = prefs.getFloat(KEY_CLOCK_OPACITY, 0.85f).coerceIn(0.20f, 1.0f)
+        get() = prefs.getFloat(KEY_CLOCK_OPACITY, 0.72f).coerceIn(0.20f, 1.0f)
         set(value) {
             prefs.edit().putFloat(KEY_CLOCK_OPACITY, value.coerceIn(0.20f, 1.0f)).apply()
         }
@@ -73,7 +73,7 @@ class PrefsManager(context: Context) {
         }
 
     var is24Hour: Boolean
-        get() = prefs.getBoolean(KEY_CLOCK_IS_24H, true)
+        get() = prefs.getBoolean(KEY_CLOCK_IS_24H, false)
         set(value) {
             prefs.edit().putBoolean(KEY_CLOCK_IS_24H, value).apply()
         }

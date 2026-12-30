@@ -166,6 +166,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupTopBarAndTabs() {
+        binding.headerTitle.text = getString(R.string.app_name)
         binding.tabVideo.setOnClickListener { switchTab(Tab.VIDEO) }
         binding.tabDepth.setOnClickListener { switchTab(Tab.DEPTH) }
         binding.btnSettings.setOnClickListener { showSettingsSheet() }
@@ -197,7 +198,17 @@ class MainActivity : AppCompatActivity() {
             override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
         }
 
-        binding.previewCard.setOnClickListener { openGalleryForCurrentTab() }
+        binding.previewCard.setOnClickListener {
+            if (activeTab == Tab.VIDEO) {
+                openGalleryForCurrentTab()
+            }
+        }
+        binding.depthPreviewView.onVerticalDragListener = { newPos ->
+            prefs.clockVerticalPos = newPos
+        }
+        binding.depthPreviewView.onTapListener = {
+            openGalleryForCurrentTab()
+        }
     }
 
     private fun setupBottomActions() {

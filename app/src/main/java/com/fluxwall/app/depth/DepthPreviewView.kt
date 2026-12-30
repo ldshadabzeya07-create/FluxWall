@@ -1,17 +1,21 @@
 package com.fluxwall.app.depth
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import com.fluxwall.app.data.DepthClockConfig
 import com.fluxwall.app.data.PrefsManager
+import kotlin.math.abs
 
 /**
  * Interactive 3D Depth preview view rendered with the exact same DepthClockRenderer
- * used by DepthClockWallpaperService, giving instant 60fps feedback before applying.
+ * used by DepthClockWallpaperService, supporting direct finger-drag vertical clock positioning.
  */
 class DepthPreviewView @JvmOverloads constructor(
     context: Context,
@@ -21,10 +25,18 @@ class DepthPreviewView @JvmOverloads constructor(
 
     private val renderer = DepthClockRenderer()
     private val prefs = PrefsManager(context)
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     private var bgBitmap: Bitmap? = null
     private var fgBitmap: Bitmap? = null
     private var currentConfig: DepthClockConfig = prefs.getDepthConfig()
+
+    private var touchStartY = 0f
+    private var dragStartVerticalPos = 0.24f
+    private var isDragging = false
+
+    var onVerticalDragListener: ((Float) -> Unit)? = null
+    var onTapListener: (() -> Unit)? = null
 
     fun reloadAssets() {
         recycleAssets()
@@ -43,6 +55,54 @@ class DepthPreviewView @JvmOverloads constructor(
     fun updateConfig(config: DepthClockConfig) {
         currentConfig = config
         invalidate()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (height <= 0) return super.onTouchEvent(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                touchStartY = event.y
+                dragStartVerticalPos = currentConfig.verticalPos
+                isDragging = false
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dy = event.y - touchStartY
+                if (!isDragging && abs(dy) > touchSlop) {
+                    isDragging = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                if (isDragging) {
+                    val deltaFraction = dy / height.toFloat()
+                    val newPos = (dragStartVerticalPos + deltaFraction).coerceIn(0.06f, 0.62f)
+                    currentConfig = currentConfig.copy(verticalPos = newPos)
+                    invalidate()
+                    onVerticalDragListener?.invoke(newPos)
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                if (!isDragging) {
+                    performClick()
+                    onTapListener?.invoke()
+                }
+                isDragging = false
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                isDragging = false
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
     }
 
     override fun onDraw(canvas: Canvas) {

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">FluxWall</string>
-    <string name="service_video_label">FluxWall Video Live</string>
-    <string name="service_depth_label">FluxWall 3D Depth Clock</string>
+    <string name="app_name">AuraWall</string>
+    <string name="service_video_label">AuraWall Video Live</string>
+    <string name="service_depth_label">AuraWall 3D Depth Clock</string>
     <string name="wallpaper_video_desc">Full-screen looping video live wallpaper</string>
     <string name="wallpaper_depth_desc">3D depth photo wallpaper with frosted clock behind subject</string>
 

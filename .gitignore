@@ -11,4 +11,5 @@
 *.apk
 *.aab
 *.keystore
+!app/fluxwall-debug.keystore
 *.jks

@@ -36,11 +36,20 @@ android {
         applicationId = "com.fluxwall.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
 
         ndk {
             abiFilters += "arm64-v8a"
+        }
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("fluxwall-debug.keystore")
+            storePassword = "fluxwall123"
+            keyAlias = "fluxwallkey"
+            keyPassword = "fluxwall123"
         }
     }
 
@@ -55,6 +64,7 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
