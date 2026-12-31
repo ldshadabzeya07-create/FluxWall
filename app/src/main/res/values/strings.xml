@@ -1,25 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AuraWall</string>
-    <string name="service_video_label">AuraWall Video Live</string>
-    <string name="service_depth_label">AuraWall 3D Depth Clock</string>
-    <string name="wallpaper_video_desc">Full-screen looping video live wallpaper</string>
-    <string name="wallpaper_depth_desc">3D depth photo wallpaper with frosted clock behind subject</string>
+    <string name="service_depth_label">AuraWall 3D Depth</string>
+    <string name="service_video_label">AuraWall Video + Clock</string>
+    <string name="service_blackhole_label">AuraWall Black Hole</string>
+    <string name="wallpaper_depth_desc">3D depth photo wallpaper with animated clock behind foreground subject</string>
+    <string name="wallpaper_video_desc">Full-screen looping video live wallpaper with optional clock overlay</string>
+    <string name="wallpaper_blackhole_desc">Pitch-black AMOLED Black Hole accretion ring with orbital dial clock</string>
 
-    <string name="tab_video">Video</string>
-    <string name="tab_depth">3D Photo</string>
+    <string name="mode_photo_depth">Photo Depth</string>
+    <string name="mode_video_clock">Video + Clock</string>
+    <string name="mode_black_hole">Black Hole</string>
 
-    <string name="choose_video">Choose Video</string>
+    <string name="tab_basics">Basics</string>
+    <string name="tab_typography">Typography</string>
+    <string name="tab_effects">Effects</string>
+
     <string name="choose_photo">Choose Photo</string>
-    <string name="set_wallpaper">Set Wallpaper</string>
+    <string name="choose_video">Choose Video</string>
+    <string name="set_as_wallpaper">Set As Wallpaper</string>
+    <string name="reset_label">Reset</string>
+    <string name="replay_label">Replay</string>
 
-    <string name="settings_cd">Settings</string>
-    <string name="settings_video_title">Video Settings</string>
-    <string name="settings_depth_title">3D Clock Settings</string>
-    <string name="mute_sound_label">Mute Wallpaper Sound</string>
-    <string name="clock_24h_label">24-Hour Format</string>
-    <string name="clock_size_label">Clock Size</string>
-    <string name="vertical_pos_label">Vertical Position</string>
-    <string name="glass_opacity_label">Glass Opacity</string>
-    <string name="color_preset_label">Frosted Tint</string>
+    <string name="font_size_label">Font Size</string>
+    <string name="pos_x_label">Horizontal Position</string>
+    <string name="pos_y_label">Vertical Position</string>
+    <string name="clock_opacity_label">Clock Opacity</string>
+
+    <string name="clock_style_label">Clock Style</string>
+    <string name="clock_color_label">Clock Color</string>
+    <string name="format_24h_label">24-Hour Format</string>
+    <string name="show_date_label">Show Date</string>
+    <string name="video_overlay_label">Clock Overlay on Video</string>
+    <string name="mute_sound_label">Mute Video Sound</string>
+
+    <string name="unlock_anim_label">Unlock Clock Animation</string>
+    <string name="anim_style_label">Animation Style</string>
+    <string name="anim_speed_label">Animation Speed</string>
+    <string name="gyro_parallax_label">Gyroscope 3D Parallax</string>
 </resources>

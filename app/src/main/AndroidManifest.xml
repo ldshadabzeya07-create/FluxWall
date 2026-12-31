@@ -27,6 +27,19 @@
         </activity>
 
         <service
+            android:name=".wallpaper.DepthClockWallpaperService"
+            android:exported="true"
+            android:label="@string/service_depth_label"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/wallpaper_depth" />
+        </service>
+
+        <service
             android:name=".wallpaper.VideoWallpaperService"
             android:exported="true"
             android:label="@string/service_video_label"
@@ -40,16 +53,16 @@
         </service>
 
         <service
-            android:name=".wallpaper.DepthClockWallpaperService"
+            android:name=".wallpaper.BlackHoleWallpaperService"
             android:exported="true"
-            android:label="@string/service_depth_label"
+            android:label="@string/service_blackhole_label"
             android:permission="android.permission.BIND_WALLPAPER">
             <intent-filter>
                 <action android:name="android.service.wallpaper.WallpaperService" />
             </intent-filter>
             <meta-data
                 android:name="android.service.wallpaper"
-                android:resource="@xml/wallpaper_depth" />
+                android:resource="@xml/wallpaper_blackhole" />
         </service>
 
     </application>

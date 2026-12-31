@@ -6,10 +6,12 @@
     <color name="glass_stroke">#38FFFFFF</color>
     <color name="text_primary">#F8FAFC</color>
     <color name="text_secondary">#94A3B8</color>
-    <color name="accent_cyan">#38BDF8</color>
+    <color name="accent_cyan">#00E5FF</color>
     <color name="accent_indigo">#6366F1</color>
-    <color name="preset_white">#F8FAFC</color>
-    <color name="preset_cyan">#38BDF8</color>
-    <color name="preset_gold">#FBBF24</color>
-    <color name="preset_pink">#F472B6</color>
+    <color name="preset_white">#FFFFFF</color>
+    <color name="preset_black">#0A0A0A</color>
+    <color name="preset_cyan">#00E5FF</color>
+    <color name="preset_crimson">#FF2E54</color>
+    <color name="preset_gold">#FFD166</color>
+    <color name="preset_silver">#D1D5DB</color>
 </resources>

@@ -11,7 +11,7 @@ import android.graphics.Paint
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
-import com.fluxwall.app.data.PrefsManager
+import com.fluxwall.app.data.StudioPrefs
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
@@ -39,7 +39,7 @@ object DepthImageProcessor {
 
     suspend fun processPhoto(context: Context, uri: Uri): DepthProcessResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
-        val prefs = PrefsManager(appContext)
+        val prefs = StudioPrefs(appContext)
 
         val decoded = decodeOrientedBitmap(appContext, uri)
             ?: return@withContext DepthProcessResult(
@@ -83,7 +83,7 @@ object DepthImageProcessor {
 
         prefs.depthUpdatedAt = System.currentTimeMillis()
         appContext.sendBroadcast(
-            Intent(PrefsManager.ACTION_DEPTH_UPDATED).setPackage(appContext.packageName)
+            Intent(StudioPrefs.ACTION_DEPTH_UPDATED).setPackage(appContext.packageName)
         )
 
         val msg = if (prefs.depthHasForeground) {

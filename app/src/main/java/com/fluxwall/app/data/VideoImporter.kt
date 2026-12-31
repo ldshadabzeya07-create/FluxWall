@@ -22,7 +22,7 @@ object VideoImporter {
 
     suspend fun importVideo(context: Context, uri: Uri): VideoImportResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
-        val prefs = PrefsManager(appContext)
+        val prefs = StudioPrefs(appContext)
         val destFile = prefs.activeVideoFile()
         val tmpFile = File(destFile.parentFile, "${destFile.name}.tmp")
 
@@ -56,7 +56,7 @@ object VideoImporter {
 
             prefs.videoUpdatedAt = System.currentTimeMillis()
             appContext.sendBroadcast(
-                Intent(PrefsManager.ACTION_VIDEO_UPDATED).setPackage(appContext.packageName)
+                Intent(StudioPrefs.ACTION_VIDEO_UPDATED).setPackage(appContext.packageName)
             )
 
             VideoImportResult(
